@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Galaga Web</title>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+        background: #000;
+        font-family: 'Courier New', monospace;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+        color: #fff;
+        overflow: hidden;
+    }
+    #gameContainer {
+        position: relative;
+        border: 4px solid #00d4ff;
+        box-shadow: 0 0 25px #00d4ff;
+        background: #000;
+    }
+    canvas {
+        display: block;
+        background: linear-gradient(180deg, #000428 0%, #004e92 100%);
+    }
+    #hud {
+        position: absolute;
+        top: 8px;
+        left: 0;
+        right: 0;
+        display: flex;
+        justify-content: space-between;
+        padding: 0 15px;
+        font-size: 16px;
+        font-weight: bold;
+        text-shadow: 2px 2px 0 #000;
+        pointer-events: none;
+    }
+.score-label { color: #ff0040; }
+.hi-score-label { color: #00d4ff; }
+    #startScreen, #gameOver, #waveClear {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        text-align: center;
+        background: rgba(0, 0, 0, 0.9);
+        padding: 30px 40px;
+        border: 3px solid #00d4ff;
+        box-shadow: 0 0 30px #00d4ff;
+    }
+    #gameOver, #waveClear { display: none; }
+    #gameOver { border-color: #ff0040; box-shadow: 0 0 30px #ff0040; }
+    #waveClear { border-color: #00ff88; box-shadow: 0 0 30px #00ff88; }
+    #startScreen h1 {
+        color: #00d4ff;
+        font-size: 48px;
+        margin-bottom: 20px;
+        text-shadow: 0 0 15px #00d4ff;
+    }
+    #startScreen h2, #gameOver h2, #waveClear h2 {
+        font-size: 28px;
+        margin-bottom: 15px;
+        text-shadow: 0 0 8px currentColor;
+    }
+    #gameOver h2 { color: #ff0040; }
+    #waveClear h2 { color: #00ff88; }
+.diff-btn {
+        background: #00d4ff;
+        border: none;
+        padding: 12px 30px;
+        font-family: inherit;
+        font-size: 18px;
+        font-weight: bold;
+        cursor: pointer;
+        margin: 8px;
+        color: #000;
+        display: block;
+        width: 200px;
+    }
+.diff-btn:hover { background: #00b8dd; box-shadow: 0 0 15px #00d4ff; }
+    #startScreen p {
+        margin: 15px 0;
+        font-size: 13px;
+        color: #aaa;
+        line-height: 1.6;
+    }
+    button {
+        background: #00d4ff;
+        border: none;
+        padding: 10px 25px;
+        font-family: inherit;
+        font-size: 16px;
+        font-weight: bold;
+        cursor: pointer;
+        margin-top: 15px;
+        color: #000;
+    }
+    button:hover { background: #00b8dd; }
+    #controls {
+        margin-top: 12px;
+        font-size: 13px;
+        color: #888;
+    }
+.touch-controls {
+        display: none;
+        position: absolute;
+        bottom: 15px;
+        width: 100%;
+        justify-content: space-between;
+        padding: 0 20px;
+    }
+.touch-btn {
+        width: 70px;
+        height: 70px;
+        background: rgba(0, 212, 255, 0.15);
+        border: 2px solid #00d4ff;
+        border-radius: 50%;
+        color: #00d4ff;
+        font-size: 28px;
+        touch-action: none;
+    }
+    @media (max-width: 768px) {
+.touch-controls { display: flex; }
+        #controls { display: none; }
+    }
+</style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="game" width="600" height="800"></canvas>
+        <div id="hud">
+            <div><span class="score-label">1UP</span> <span id="score">0</span></div>
+            <div><span class="hi-score-label">HI</span> <span id="hiScore">0</span></div>
+            <div><span class="score-label">LIVES</span> <span id="lives">3</span></div>
+        </div>
+        <div id="startScreen">
+            <h1>GALAGA</h1>
+            <button class="diff-btn" onclick="startGame('easy')">EASY</button>
+            <button class="diff-btn" onclick="startGame('normal')">NORMAL</button>
+            <button class="diff-btn" onclick="startGame('hard')">HARD</button>
+            <p>A/D or Arrows: Move | Space: Fire</p>
+            <p>Boss ships use tractor beams to capture you</p>
+            <p>Shoot them while captured to rescue & get dual fire</p>
+        </div>
+        <div id="gameOver">
+            <h2>GAME OVER</h2>
+            <p>FINAL SCORE: <span id="finalScore">0</span></p>
+            <button onclick="showStartScreen()">MAIN MENU</button>
+        </div>
+        <div id="waveClear">
+            <h2>WAVE <span id="waveNum">1</span> CLEAR</h2>
+            <p>BONUS: <span id="bonusScore">0</span></p>
+        </div>
+        <div class="touch-controls">
+            <button class="touch-btn" id="leftBtn">◀</button>
+            <button class="touch-btn" id="fireBtn">●</button>
+            <button class="touch-btn" id="rightBtn">▶</button>
+        </div>
+    <div id="controls">A/D or Arrows: Move | Space: Fire | R: Menu</div>
+
+<script>
+const DIFFICULTIES = {
+    easy: {
+        startLives: 5,
+        enemyDiveChance: 0.0001,
+        enemiesShoot: 'bosses',
+        enemyShootRate: 0.002,
+        maxEnemyBullets: 2,
+        enemyBulletSpeed: 3,
+        playerInvulnerable: 240,
+        playerFireRate: 200,
+        dualShipWave: 2,
+        enemySpeedMultiplier: 0.75,
+        cols: 6, rows: 4,
+        captureEnabled: true,
+        captureChance: 0.0001,
+        captureWaveStart: 4
+    },
+    normal: {
+        startLives: 3,
+        enemyDiveChance: 0.00018,
+        enemiesShoot: 'all',
+        enemyShootRate: 0.003,
+        maxEnemyBullets: 2,
+        enemyBulletSpeed: 2.4,
+        playerInvulnerable: 120,
+        playerFireRate: 250,
+        dualShipWave: 3,
+        enemySpeedMultiplier: 0.7,
+        cols: 8, rows: 5,
+        captureEnabled: true,
+        captureChance: 0.00015,
+        captureWaveStart: 3
+    },
+    hard: {
+        startLives: 3,
+        enemyDiveChance: 0.0005,
+        enemiesShoot: 'all',
+        enemyShootRate: 0.006,
+        maxEnemyBullets: 6,
+        enemyBulletSpeed: 5.5,
+        playerInvulnerable: 90,
+        playerFireRate: 270,
+        dualShipWave: 4,
+        enemySpeedMultiplier: 1.25,
+        cols: 10, rows: 5,
+        captureEnabled: true,
+        captureChance: 0.00025,
+        captureWaveStart: 2
+    }
+};
+
+let DIFFICULTY = DIFFICULTIES.normal;
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const hiScoreEl = document.getElementById('hiScore');
+const livesEl = document.getElementById('lives');
+const startScreenEl = document.getElementById('startScreen');
+const gameOverEl = document.getElementById('gameOver');
+const waveClearEl = document.getElementById('waveClear');
+const finalScoreEl = document.getElementById('finalScore');
+const waveNumEl = document.getElementById('waveNum');
+const bonusScoreEl = document.getElementById('bonusScore');
+
+let player, bullets, enemyBullets, enemies, particles, stars, keys, capturedShip;
+let score = 0, hiScore = localStorage.getItem('galagaHiScore') || 0, lives = 3, wave = 1;
+let gameRunning = false, waveActive = false, canShoot = true;
+
+hiScoreEl.textContent = hiScore;
+
+function resizeCanvas() {
+    if (window.innerWidth < 600) {
+        canvas.width = window.innerWidth - 20;
+        canvas.height = window.innerHeight - 120;
+    }
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+keys = {};
+document.addEventListener('keydown', e => {
+    keys[e.key.toLowerCase()] = true;
+    if (e.key === ' ') e.preventDefault();
+    if (e.key.toLowerCase() === 'r' && gameRunning) showStartScreen();
+});
+document.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+[['leftBtn','a'], ['rightBtn','d'], ['fireBtn',' ']].forEach(([id, key]) => {
+    const btn = document.getElementById(id);
+    btn.addEventListener('touchstart', e => { e.preventDefault(); keys[key] = true; });
+    btn.addEventListener('touchend', e => { e.preventDefault(); keys[key] = false; });
+});
+
+class Star {
+    constructor() {
+        this.reset();
+        this.speed = 0.3 + Math.random() * 1.2;
+        this.size = Math.random() < 0.7? 1 : 2;
+    }
+    reset() {
+        this.x = Math.random() * canvas.width;
+        this.y = Math.random() * canvas.height;
+    }
+    update() {
+        this.y += this.speed;
+        if (this.y > canvas.height) {
+            this.y = 0;
+            this.x = Math.random() * canvas.width;
+        }
+    }
+    draw() {
+        ctx.fillStyle = '#fff';
+        ctx.globalAlpha = this.speed / 1.5;
+        ctx.fillRect(this.x, this.y, this.size, this.size);
+        ctx.globalAlpha = 1;
+    }
+}
+
+class Player {
+    constructor() {
+        this.reset();
+        this.width = 32;
+        this.height = 32;
+        this.speed = 6;
+        this.dualShip = false;
+        this.captured = false;
+        this.invulnerable = 0;
+    }
+    reset() {
+        this.x = canvas.width / 2;
+        this.y = canvas.height - 60;
+        this.invulnerable = DIFFICULTY.playerInvulnerable;
+        this.captured = false;
+    }
+    update() {
+        if (this.captured) return;
+
+        if (keys['a'] || keys['arrowleft']) this.x -= this.speed;
+        if (keys['d'] || keys['arrowright']) this.x += this.speed;
+        this.x = Math.max(20, Math.min(canvas.width - 20, this.x));
+
+        if ((keys[' '] || keys['space']) && canShoot) {
+            bullets.push(new Bullet(this.x, this.y - 20));
+            if (this.dualShip) {
+                bullets.push(new Bullet(this.x - 20, this.y - 20));
+                bullets.push(new Bullet(this.x + 20, this.y - 20));
+            }
+            canShoot = false;
+            setTimeout(() => canShoot = true, DIFFICULTY.playerFireRate);
+        }
+        if (this.invulnerable > 0) this.invulnerable--;
+    }
+    draw() {
+        if (this.captured) return;
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        if (this.invulnerable > 0 && Math.floor(this.invulnerable / 5) % 2 === 0) ctx.globalAlpha = 0.3;
+        this.drawShip(0);
+        if (this.dualShip) {
+            this.drawShip(-20);
+            this.drawShip(20);
+        }
+        ctx.restore();
+    }
+    drawShip(offset) {
+        ctx.save();
+        ctx.translate(offset, 0);
+        ctx.fillStyle = '#fff';
+        ctx.shadowColor = '#00d4ff';
+        ctx.shadowBlur = 8;
+        ctx.fillRect(-6, -8, 12, 20);
+        ctx.fillStyle = '#00d4ff';
+        ctx.beginPath();
+        ctx.moveTo(-16, 8);
+        ctx.lineTo(-6, -4);
+        ctx.lineTo(-6, 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(16, 8);
+        ctx.lineTo(6, -4);
+        ctx.lineTo(6, 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ff0040';
+        ctx.fillRect(-3, -12, 6, 8);
+        ctx.restore();
+    }
+}
+
+class Bullet {
+    constructor(x, y, vy = -12, friendly = true) {
+        this.x = x;
+        this.y = y;
+        this.vy = vy;
+        this.friendly = friendly;
+        this.width = 3;
+        this.height = 12;
+    }
+    update() {
+        this.y += this.vy;
+        return this.y < -20 || this.y > canvas.height + 20;
+    }
+    draw() {
+        ctx.fillStyle = this.friendly? '#00ff88' : '#ff4080';
+        ctx.shadowColor = ctx.fillStyle;
+        ctx.shadowBlur = 6;
+        ctx.fillRect(this.x - 1.5, this.y, 3, 12);
+    }
+}
+
+class Enemy {
+    constructor(x, y, type) {
+        this.formationX = x;
+        this.formationY = y;
+        this.x = x;
+        this.y = y - 400;
+        this.type = type;
+        this.width = type === 2? 28 : 24;
+        this.height = type === 2? 28 : 24;
+        this.state = 'entering';
+        this.angle = 0;
+        this.diveTimer = 0;
+        this.shootTimer = 180 + Math.random() * 120;
+        this.points = [80, 160, 400][type];
+        this.tractorBeam = false;
+        this.capturedShip = null;
+        this.beamTimer = 0;
+    }
+    update() {
+        if (this.state === 'entering') {
+            this.x += (this.formationX - this.x) * 0.05;
+            this.y += (this.formationY - this.y) * 0.05;
+            if (Math.abs(this.x - this.formationX) < 2 && Math.abs(this.y - this.formationY) < 2) {
+                this.state = 'formation';
+                this.x = this.formationX;
+                this.y = this.formationY;
+            }
+        } else if (this.state === 'formation') {
+            this.x = this.formationX + Math.sin(Date.now() * 0.001 + this.formationY) * 2;
+
+            if (this.type === 2 && DIFFICULTY.captureEnabled && wave >= DIFFICULTY.captureWaveStart &&
+          !player.captured &&!player.dualShip &&!capturedShip && Math.random() < DIFFICULTY.captureChance) {
+                this.state = 'capturing';
+                this.beamTimer = 0;
+            }
+
+            if (Math.random() < DIFFICULTY.enemyDiveChance * wave && enemies.length > 8 &&!this.capturedShip) {
+                this.state = 'diving';
+                this.diveTimer = 0;
+            }
+
+            if (enemyBullets.length < DIFFICULTY.maxEnemyBullets) {
+                const canShoot = (DIFFICULTY.enemiesShoot === 'all') ||
+                                (DIFFICULTY.enemiesShoot === 'bosses' && this.type === 2);
+                if (canShoot) {
+                    this.shootTimer--;
+                    if (this.shootTimer <= 0 && Math.random() < DIFFICULTY.enemyShootRate) {
+                        enemyBullets.push(new Bullet(this.x, this.y + 15, DIFFICULTY.enemyBulletSpeed, false));
+                        this.shootTimer = 240 + Math.random() * 180;
+                    }
+                }
+            }
+        } else if (this.state === 'capturing') {
+            this.beamTimer++;
+            this.x += (canvas.width / 2 - this.x) * 0.03;
+            this.y += (200 - this.y) * 0.03;
+
+            if (this.beamTimer > 60 && this.beamTimer < 120 &&!player.captured &&
+                Math.abs(player.x - this.x) < 40 && player.y < this.y + 150 && player.invulnerable === 0) {
+                player.captured = true;
+                capturedShip = { x: this.x, y: this.y + 40 };
+                this.capturedShip = true;
+                lives--;
+                for (let k = 0; k < 20; k++) {
+                    particles.push(new Particle(player.x, player.y, '#00d4ff'));
+                }
+            }
+
+            if (this.beamTimer > 150) {
+                this.state = 'formation';
+                this.x = this.formationX;
+                this.y = this.formationY;
+            }
+        } else if (this.state === 'diving') {
+            this.diveTimer++;
+            const targetX = player.captured? this.formationX : player.x;
+            this.x += (targetX - this.x) * 0.025;
+            this.y += (3 + Math.sin(this.diveTimer * 0.1) * 0.5) * DIFFICULTY.enemySpeedMultiplier;
+            this.angle += 0.15;
+
+            if (this.capturedShip) {
+                capturedShip.x = this.x;
+                capturedShip.y = this.y + 40;
+            }
+
+            if (this.y > canvas.height + 50 || this.diveTimer > 300) {
+                this.state = 'entering';
+                this.y = -50;
+            }
+        }
+    }
+    draw() {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        if (this.state === 'diving' || this.state === 'capturing') ctx.rotate(this.angle);
+
+        if (this.state === 'capturing' && this.beamTimer > 30) {
+            ctx.strokeStyle = '#00ff88';
+            ctx.lineWidth = 3;
+            ctx.shadowColor = '#00ff88';
+            ctx.shadowBlur = 10;
+            ctx.globalAlpha = 0.6;
+            ctx.beginPath();
+            ctx.moveTo(-20, 20);
+            ctx.lineTo(20, 20);
+            ctx.lineTo(40, 150);
+            ctx.lineTo(-40, 150);
+            ctx.closePath();
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+        }
+
+        if (this.capturedShip && capturedShip) {
+            ctx.save();
+            ctx.translate(0, 40);
+            ctx.scale(0.7, 0.7);
+            ctx.fillStyle = '#fff';
+            ctx.shadowColor = '#00d4ff';
+            ctx.shadowBlur = 8;
+            ctx.fillRect(-6, -8, 12, 20);
+            ctx.fillStyle = '#00d4ff';
+            ctx.beginPath();
+            ctx.moveTo(-16, 8);
+            ctx.lineTo(-6, -4);
+            ctx.lineTo(-6, 12);
+            ctx.closePath();
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(16, 8);
+            ctx.lineTo(6, -4);
+            ctx.lineTo(6, 12);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#ff0040';
+            ctx.fillRect(-3, -12, 6, 8);
+            ctx.restore();
+        }
+
+        // Original Galaga-style alien shape - wide wings
+        if (this.type === 0) {
+            ctx.fillStyle = '#0088ff';
+            ctx.shadowColor = '#0088ff';
+        } else if (this.type === 1) {
+            ctx.fillStyle = '#ff0040';
+            ctx.shadowColor = '#ff0040';
+        } else {
+            ctx.fillStyle = '#00ff40';
+            ctx.shadowColor = '#00ff40';
+        }
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.moveTo(0, -12);
+        ctx.lineTo(-10, 0);
+        ctx.lineTo(-6, 10);
+        ctx.lineTo(6, 10);
+        ctx.lineTo(10, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(-3, -6, 6, 12);
+        ctx.restore();
+    }
+}
+
+class Particle {
+    constructor(x, y, color) {
+        this.x = x;
+        this.y = y;
+        this.vx = (Math.random() - 0.5) * 8;
+        this.vy = (Math.random() - 0.5) * 8;
+        this.life = 40;
+        this.color = color;
+        this.size = 2 + Math.random() * 3;
+    }
+    update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.life--;
+        return this.life <= 0;
+    }
+    draw() {
+        ctx.globalAlpha = this.life / 40;
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x, this.y, this.size, this.size);
+        ctx.globalAlpha = 1;
+    }
+}
+
+function spawnWave() {
+    enemies = [];
+    enemyBullets = [];
+    waveActive = true;
+
+    const cols = DIFFICULTY.cols;
+    const rows = DIFFICULTY.rows;
+    const spacing = 60;
+    const startX = canvas.width / 2 - (cols * spacing) / 2 + spacing / 2;
+
+    for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
+            const x = startX + col * spacing;
+            const y = 120 + row * 45;
+            let type = 0;
+            if (row === 0) type = 2;
+            else if (row < 2) type = 1;
+            enemies.push(new Enemy(x, y, type));
+        }
+    }
+}
+
+function checkCollisions() {
+    for (let i = bullets.length - 1; i >= 0; i--) {
+        for (let j = enemies.length - 1; j >= 0; j--) {
+            const b = bullets[i];
+            const e = enemies[j];
+            if (Math.abs(b.x - e.x) < e.width/2 && Math.abs(b.y - e.y) < e.height/2) {
+                if (e.capturedShip && capturedShip) {
+                    player.dualShip = true;
+                    player.captured = false;
+                    capturedShip = null;
+                    for (let k = 0; k < 30; k++) {
+                        particles.push(new Particle(e.x, e.y, '#ffff00'));
+                    }
+                }
+                for (let k = 0; k < 12; k++) {
+                    particles.push(new Particle(e.x, e.y, '#ff8040'));
+                }
+                score += e.points * (e.capturedShip? 5 : 1);
+                bullets.splice(i, 1);
+                enemies.splice(j, 1);
+                break;
+            }
+        }
+    }
+
+    if (player.invulnerable === 0 &&!player.captured) {
+        for (let i = enemyBullets.length - 1; i >= 0; i--) {
+            const b = enemyBullets[i];
+            if (Math.abs(b.x - player.x) < 14 && Math.abs(b.y - player.y) < 14) {
+                hitPlayer();
+                enemyBullets.splice(i, 1);
+                break;
+            }
+        }
+    }
+
+    if (player.invulnerable === 0 &&!player.captured) {
+        for (let i = enemies.length - 1; i >= 0; i--) {
+            const e = enemies[i];
+            if (Math.abs(e.x - player.x) < 18 && Math.abs(e.y - player.y) < 18) {
+                hitPlayer();
+                enemies.splice(i, 1);
+                break;
+            }
+        }
+    }
+}
+
+function hitPlayer() {
+    for (let k = 0; k < 30; k++) {
+        particles.push(new Particle(player.x, player.y, '#00d4ff'));
+    }
+    lives--;
+    player.dualShip = false;
+    player.reset();
+    if (lives <= 0) endGame();
+}
+
+function updateHUD() {
+    scoreEl.textContent = score;
+    livesEl.textContent = lives;
+    if (score > hiScore) {
+        hiScore = score;
+        hiScoreEl.textContent = hiScore;
+        localStorage.setItem('galagaHiScore', hiScore);
+    }
+}
+
+function checkWaveClear() {
+    if (waveActive && enemies.length === 0 && enemyBullets.length === 0) {
+        waveActive = false;
+        const bonus = wave * (DIFFICULTY === DIFFICULTIES.hard? 2000 : DIFFICULTY === DIFFICULTIES.normal? 1500 : 1000);
+        score += bonus;
+        waveNumEl.textContent = wave;
+        bonusScoreEl.textContent = bonus;
+        waveClearEl.style.display = 'block';
+
+        setTimeout(() => {
+            waveClearEl.style.display = 'none';
+            wave++;
+            if (wave === DIFFICULTY.dualShipWave) player.dualShip = true;
+            spawnWave();
+        }, 2500);
+    }
+}
+
+function gameLoop() {
+    if (!gameRunning) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    stars.forEach(s => { s.update(); s.draw(); });
+
+    player.update();
+    player.draw();
+
+    bullets = bullets.filter(b =>!b.update());
+    bullets.forEach(b => b.draw());
+
+    enemyBullets = enemyBullets.filter(b =>!b.update());
+    enemyBullets.forEach(b => b.draw());
+
+    enemies.forEach(e => { e.update(); e.draw(); });
+
+    particles = particles.filter(p =>!p.update());
+    particles.forEach(p => p.draw());
+
+    checkCollisions();
+    updateHUD();
+    checkWaveClear();
+
+    requestAnimationFrame(gameLoop);
+}
+
+function startGame(diff) {
+    DIFFICULTY = DIFFICULTIES[diff];
+    player = new Player();
+    bullets = [];
+    enemyBullets = [];
+    enemies = [];
+    particles = [];
+    stars = Array.from({length: 80}, () => new Star());
+    capturedShip = null;
+    score = 0;
+    lives = DIFFICULTY.startLives;
+    wave = 1;
+    gameRunning = true;
+    waveActive = false;
+    canShoot = true;
+    startScreenEl.style.display = 'none';
+    gameOverEl.style.display = 'none';
+    waveClearEl.style.display = 'none';
+
+    setTimeout(() => spawnWave(), 1000);
+    gameLoop();
+}
+
+function showStartScreen() {
+    gameRunning = false;
+    startScreenEl.style.display = 'block';
+    gameOverEl.style.display = 'none';
+}
+
+function endGame() {
+    gameRunning = false;
+    finalScoreEl.textContent = score;
+    gameOverEl.style.display = 'block';
+}
+
+stars = Array.from({length: 80}, () => new Star());
+function menuLoop() {
+    if (!gameRunning) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        stars.forEach(s => { s.update(); s.draw(); });
+        requestAnimationFrame(menuLoop);
+    }
+}
+menuLoop();
+</script>
+</body>
+</html>
